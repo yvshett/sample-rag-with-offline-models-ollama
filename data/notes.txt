@@ -1,0 +1,44 @@
+Doc 1: Northwind Smart Thermostat (Model NT-400)
+The NT-400 supports 2.4 GHz Wi-Fi and Matter over Thread. Default eco-mode sets cooling to 78°F (25.5°C) and heating to 62°F (16.5°C) when no motion is detected for 45 minutes. Firmware v2.3.1 added local schedule caching so temperature rules still run during internet outages.
+Doc 2: Remote Work & Expense Policy (Updated Jan 2026)
+Full-time employees working remotely at least three days a week qualify for a $60 monthly internet stipend. Home office desk chairs are reimbursable up to $350 once every 36 months with an itemized receipt. International flights must be booked in economy class unless approved in advance by a VP for trips exceeding six hours.
+Doc 3: Incident Runbook — Queue Backlog Alert (QueueDepthHigh)
+Triggered when worker_queue_pending stays above 5,000 jobs for 10 minutes. First, check Redis memory usage and consumer group lag. If consumers are stuck on poison messages, move offending payloads to dead_letter_queue_v2 and scale workers from 4 to 8 pods before escalating to On-Call Platform Engineering.
+
+Registration
+1.	On entry of GSTIN, the form will check the availability of the details in mst_gstin table and display the details.
+2.	If not available, the form will request the GSTN agency to provide the details.
+3.	Next, check the login details for this GSTIN, in mst_login.
+4.	If not available and on click of ‘send OTP, the OTP will be sent to the registered mobile and email id.
+5.	On submit, the mst_login table is inserted with username and password.
+
+Enrolment
+1.	On entry of PAN and Name, the form requests the PAN details from NSDL system.
+2.	On successful verification, the form verifies the Name, Aadhar, mobile number of the applicant with the UID system, if provided. And request for OTP from UID system.
+3.	If Aadhar not provided, send the OTP for the mobile number, provided.
+4.	Next, the files will be uploaded.
+5.	On Submit, the mst_login, mst_transin, log_trans tables are inserted with the username, password and other details accordingly.
+
+E-way bill generation
+1.	On entry of Consignor GSTIN, the form checks in Redis data store. If not available there, checks in mst_gstin table
+2.	Similarly, on entry of Consignee GSTIN, HSN Code and TRANSIN, the form checks in Redis data store and next in mst_gstin, mst_hsn and mst_transin tables accordingly, if not available.
+3.	On submit, generate EWB Number and insert eway_bill, eway_bill_items, eway_bill_vehicle, eway_bill,trasn tables with the details
+
+Cancellation
+1.	On entry of e-way bill number, the form checks the existence of this number in concerned zone eway_bill table and show the details.
+2.	On submit, update eway_bill table and insert eway_bill_cancel table with the details.
+3.	Send message to the concerned parties.
+
+
+Rejection
+1.	On selection, show the e-way bills from all the zone DBs.
+2.	On submit, update eway_bill table and insert eway_bill_reject table with the details in the concerned zone DBs.
+3.	Send message to the concerned parties.
+
+Cons. EWB generation
+1.	On entry of e-way bill number, the form checks the existence of this number in concerned zone’s eway_bill table and shows the details.
+2.	On submit, generate the CEWB number and insert eway_bill_vehicle table with the details.
+
+Login
+1.	On entry of username and password, check in mst_login table.
+2.	On success or failure, insert into log_login table

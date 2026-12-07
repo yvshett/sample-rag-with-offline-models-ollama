@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Simple RAG</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+  h1 { max-width: 1100px; margin: 20px auto 0; padding: 0 20px; font-size: 1.4rem; }
+  .card { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #0068b5; color: #fff; cursor: pointer; }
+  button.secondary { background: #888; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  ul { padding-left: 18px; font-size: .9rem; }
+  .status { margin-top: 10px; font-size: .9rem; }
+  .ok { color: #137a2e; font-weight: 600; }
+  .err { color: #b00020; }
+  #chat { height: 420px; overflow-y: auto; border: 1px solid #ddd; border-radius: 6px; padding: 10px; background: #fafafa; }
+  .msg { margin: 8px 0; padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; max-width: 85%; }
+  .user { background: #dbeafe; margin-left: auto; }
+  .bot { background: #eee; }
+  .src { font-size: .75rem; color: #666; margin-top: 4px; }
+  textarea { width: 100%; box-sizing: border-box; height: 80px; margin-top: 10px; padding: 8px; font: inherit; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Simple RAG &mdash; Chat with your text files</h1>
+<div class="wrap">
+  <div class="card">
+    <h3>1. Upload files</h3>
+    <input type="file" id="fileInput" accept=".txt" multiple>
+    <div class="row">
+      <button id="uploadBtn">Upload</button>
+      <button id="clearBtn" class="secondary">Clear all</button>
+    </div>
+    <ul id="fileList"></ul>
+    <h3>2. Vectorize</h3>
+    <button id="vectorizeBtn">Vectorize</button>
+    <div id="status" class="status"></div>
+  </div>
+  <div class="card">
+    <h3>3. Ask questions</h3>
+    <div id="chat"></div>
+    <textarea id="query" placeholder="Ask a question about your documents... (Ctrl+Enter to send)" disabled></textarea>
+    <div class="row">
+      <button id="sendBtn" disabled>Send</button>
+      <button id="resetBtn" class="secondary" disabled>Reset chat</button>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+
+function setStatus(text, cls = "") { $("status").textContent = text; $("status").className = "status " + cls; }
+
+function setChatEnabled(on) {
+  ["query", "sendBtn", "resetBtn"].forEach(id => $(id).disabled = !on);
+}
+
+function renderFiles(files) {
+  $("fileList").replaceChildren(...files.map(f => { const li = document.createElement("li"); li.textContent = f; return li; }));
+}
+
+function addMsg(text, cls, sources) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.textContent = text;
+  if (sources && sources.length) {
+    const s = document.createElement("div");
+    s.className = "src";
+    s.textContent = "Sources: " + sources.join(", ");
+    div.appendChild(s);
+  }
+  $("chat").appendChild(div);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return div;
+}
+
+async function refresh() {
+  const r = await fetch("/files").then(r => r.json());
+  renderFiles(r.files);
+  setChatEnabled(r.vectorized);
+  if (r.vectorized) setStatus("Vectorization Complete. You can now ask questions.", "ok");
+}
+
+$("uploadBtn").onclick = async () => {
+  const files = $("fileInput").files;
+  if (!files.length) return setStatus("Choose one or more .txt files.", "err");
+  const fd = new FormData();
+  for (const f of files) fd.append("files", f);
+  const r = await fetch("/upload", { method: "POST", body: fd }).then(r => r.json());
+  renderFiles(r.files);
+  setChatEnabled(false);
+  let msg = `Uploaded ${r.saved.length} file(s). Click Vectorize.`;
+  if (r.rejected.length) msg += ` Rejected (only .txt allowed): ${r.rejected.join(", ")}`;
+  setStatus(msg, r.rejected.length ? "err" : "");
+  $("fileInput").value = "";
+};
+
+$("clearBtn").onclick = async () => {
+  await fetch("/clear", { method: "POST" });
+  renderFiles([]); setChatEnabled(false); setStatus("All files cleared.");
+  $("chat").replaceChildren();
+};
+
+$("vectorizeBtn").onclick = async () => {
+  $("vectorizeBtn").disabled = true;
+  setStatus("Vectorizing... please wait.");
+  try {
+    const res = await fetch("/vectorize", { method: "POST" });
+    const r = await res.json();
+    if (!res.ok) return setStatus(r.error, "err");
+    setStatus(`Vectorization Complete (${r.documents} document(s)). You can now ask questions.`, "ok");
+    setChatEnabled(true);
+    $("chat").replaceChildren();
+    $("query").focus();
+  } catch (e) {
+    setStatus("Vectorization failed: " + e, "err");
+  } finally {
+    $("vectorizeBtn").disabled = false;
+  }
+};
+
+async function send() {
+  const q = $("query").value.trim();
+  if (!q) return;
+  addMsg(q, "user");
+  $("query").value = "";
+  setChatEnabled(false);
+  const pending = addMsg("Thinking...", "bot");
+  try {
+    const res = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
+    const r = await res.json();
+    pending.remove();
+    addMsg(res.ok ? r.answer : r.error, "bot", r.sources);
+  } catch (e) {
+    pending.textContent = "Error: " + e;
+  } finally {
+    setChatEnabled(true);
+    $("query").focus();
+  }
+}
+
+$("sendBtn").onclick = send;
+$("query").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) send(); });
+$("resetBtn").onclick = async () => { await fetch("/reset", { method: "POST" }); $("chat").replaceChildren(); };
+
+refresh();
+</script>
+</body>
+</html>
