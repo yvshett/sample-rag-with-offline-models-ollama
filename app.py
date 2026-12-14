@@ -8,22 +8,23 @@ from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.ollama import Ollama
 from werkzeug.utils import secure_filename
 
+from readers import FILE_EXTRACTORS, SUPPORTED_EXTENSIONS, is_supported
+
 UPLOAD_DIR = Path(__file__).parent / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
-ALLOWED_EXTENSIONS = {".txt"}
 
 Settings.embed_model = OllamaEmbedding(model_name="nomic-embed-text")
 Settings.llm = Ollama(model="qwen3.5:4b", request_timeout=300.0, thinking=False)
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
 
 state = {"chat_engine": None}
 lock = threading.Lock()
 
 
 def uploaded_files():
-    return sorted(p.name for p in UPLOAD_DIR.iterdir() if p.suffix.lower() in ALLOWED_EXTENSIONS)
+    return sorted(p.name for p in UPLOAD_DIR.iterdir() if p.is_file() and is_supported(p.name))
 
 
 @app.get("/")
@@ -42,7 +43,7 @@ def upload():
     saved, rejected = [], []
     for f in files:
         name = secure_filename(f.filename or "")
-        if not name or Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
+        if not name or not is_supported(name):
             rejected.append(f.filename)
             continue
         f.save(UPLOAD_DIR / name)
@@ -66,8 +67,12 @@ def clear():
 @app.post("/vectorize")
 def vectorize():
     if not uploaded_files():
-        return jsonify(error="Upload at least one .txt file first."), 400
-    documents = SimpleDirectoryReader(str(UPLOAD_DIR), required_exts=list(ALLOWED_EXTENSIONS)).load_data()
+        return jsonify(error="Upload at least one supported file first."), 400
+    documents = SimpleDirectoryReader(
+        str(UPLOAD_DIR), required_exts=SUPPORTED_EXTENSIONS, file_extractor=FILE_EXTRACTORS
+    ).load_data()
+    if not documents:
+        return jsonify(error="No readable text found (scanned/image-only files are not supported)."), 400
     vector_index = VectorStoreIndex.from_documents(documents)
     chat_engine = vector_index.as_chat_engine(
         chat_mode="condense_plus_context",
@@ -80,7 +85,8 @@ def vectorize():
     )
     with lock:
         state["chat_engine"] = chat_engine
-    return jsonify(message="Vectorization Complete", documents=len(documents))
+    files = len({d.metadata.get("file_name") for d in documents})
+    return jsonify(message="Vectorization Complete", documents=files, sections=len(documents))
 
 
 @app.post("/chat")

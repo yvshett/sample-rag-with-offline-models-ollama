@@ -29,7 +29,8 @@
 <div class="wrap">
   <div class="card">
     <h3>1. Upload files</h3>
-    <input type="file" id="fileInput" accept=".txt" multiple>
+    <input type="file" id="fileInput" accept=".txt,.pdf,.docx,.pptx" multiple>
+    <div class="src">Supported: .txt, .pdf, .docx, .pptx</div>
     <div class="row">
       <button id="uploadBtn">Upload</button>
       <button id="clearBtn" class="secondary">Clear all</button>
@@ -86,14 +87,14 @@ async function refresh() {
 
 $("uploadBtn").onclick = async () => {
   const files = $("fileInput").files;
-  if (!files.length) return setStatus("Choose one or more .txt files.", "err");
+  if (!files.length) return setStatus("Choose one or more .txt, .pdf, .docx or .pptx files.", "err");
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
   const r = await fetch("/upload", { method: "POST", body: fd }).then(r => r.json());
   renderFiles(r.files);
   setChatEnabled(false);
   let msg = `Uploaded ${r.saved.length} file(s). Click Vectorize.`;
-  if (r.rejected.length) msg += ` Rejected (only .txt allowed): ${r.rejected.join(", ")}`;
+  if (r.rejected.length) msg += ` Rejected (only .txt, .pdf, .docx, .pptx allowed): ${r.rejected.join(", ")}`;
   setStatus(msg, r.rejected.length ? "err" : "");
   $("fileInput").value = "";
 };
